@@ -1,0 +1,42 @@
+name: BSE Bid/Ask Collector
+
+on:
+  schedule:
+    - cron: '30 4 * * 1-5'
+    - cron: '0 9 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install libraries
+        run: pip install requests openpyxl pytz
+
+      - name: Determine run label
+        id: label
+        run: |
+          HOUR=$(date -u +"%H")
+          if [ "$HOUR" = "04" ]; then
+            echo "label=10AM" >> $GITHUB_OUTPUT
+          else
+            echo "label=230PM" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run BSE collector
+        run: python bse_bidask.py ${{ steps.label.outputs.label }} FORCE
+
+      - name: Upload Excel as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BSE_BidAsk_${{ steps.label.outputs.label }}_${{ github.run_id }}
+          path: /home/runner/BSE_Data/*.xlsx
+          retention-days: 30

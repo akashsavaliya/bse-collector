@@ -1,6 +1,5 @@
 """
 BSE Bid/Ask Collector — GitHub Actions Edition
-Reads stock list from bse_stocks.csv (uploaded in repo)
 """
 
 import requests
@@ -19,20 +18,33 @@ SAVE_FOLDER = os.path.join(os.path.expanduser('~'), 'BSE_Data')
 os.makedirs(SAVE_FOLDER, exist_ok=True)
 
 HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
     'Referer':    'https://www.bseindia.com/',
     'Accept':     'application/json, text/plain, */*',
-    'Accept-Language': 'en-US,en;q=0.9',
     'Origin':     'https://www.bseindia.com',
-    'Connection': 'keep-alive',
 }
 
 def get_all_bse_codes():
-    """Read stocks from bse_stocks.csv file in the repo"""
-    csv_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bse_stocks.csv')
-    if not os.path.exists(csv_path):
-        print(f'  ⚠️  bse_stocks.csv not found at {csv_path}')
+    # GitHub Actions runs from the repo root directory
+    # So bse_stocks.csv will be at ./bse_stocks.csv
+    possible_paths = [
+        'bse_stocks.csv',
+        os.path.join(os.getcwd(), 'bse_stocks.csv'),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bse_stocks.csv'),
+    ]
+    csv_path = None
+    for p in possible_paths:
+        print(f'  Checking: {p} — exists: {os.path.exists(p)}')
+        if os.path.exists(p):
+            csv_path = p
+            break
+
+    if not csv_path:
+        print('  ⚠️  bse_stocks.csv not found! Using fallback.')
+        print(f'  Current directory: {os.getcwd()}')
+        print(f'  Files here: {os.listdir(".")}')
         return get_fallback_codes()
+
     codes = []
     with open(csv_path, newline='', encoding='utf-8-sig') as f:
         reader = csv.DictReader(f)
@@ -126,7 +138,6 @@ def save_excel(results, run_label):
         if num_fmt: c.number_format=num_fmt
         return c
 
-    # Sheet 1: All Stocks
     ws1=wb.active; ws1.title='All BSE Stocks'
     ws1.merge_cells('A1:I1'); t=ws1['A1']
     t.value=f'BSE All Stocks — Bid & Ask Snapshot  |  {now_str}  |  Run: {run_label}'
@@ -148,15 +159,16 @@ def save_excel(results, run_label):
     ws1.freeze_panes='A3'
     ws1.auto_filter.ref=f'A2:{get_column_letter(9)}2'
 
-    # Sheet 2: High Bid Pressure
     high_bid=sorted([d for d in results if d['ratio']>=1.5], key=lambda x:x['ratio'], reverse=True)
+    high_ask=sorted([d for d in results if 0<d['ratio']<0.67], key=lambda x:x['ratio'])
+    h2=['Rank','BSE Code','Stock Name','Group','Total Bid Qty','Total Ask Qty','Bid/Ask Ratio','Best Bid (₹)','Best Ask (₹)']
+
     ws2=wb.create_sheet('High Bid Pressure')
     ws2.merge_cells('A1:I1'); t2=ws2['A1']
     t2.value=f'High Buying Pressure (Bid/Ask ≥ 1.5)  |  {now_str}  |  Total: {len(high_bid)}'
     t2.font=Font(bold=True,size=12,color=HDR_CLR,name='Arial')
     t2.alignment=Alignment(horizontal='center',vertical='center')
     t2.fill=PatternFill('solid',start_color=TITLE_CLR)
-    h2=['Rank','BSE Code','Stock Name','Group','Total Bid Qty','Total Ask Qty','Bid/Ask Ratio','Best Bid (₹)','Best Ask (₹)']
     for c,h in enumerate(h2,1): hdr(ws2,2,c,h)
     for ri,d in enumerate(high_bid,3):
         dc(ws2,ri,1,ri-2); dc(ws2,ri,2,d['scrip_code']); dc(ws2,ri,3,d['name']); dc(ws2,ri,4,d['group'])
@@ -166,8 +178,6 @@ def save_excel(results, run_label):
         dc(ws2,ri,8,d['best_bid']); dc(ws2,ri,9,d['best_ask'])
     ws2.freeze_panes='A3'
 
-    # Sheet 3: High Ask Pressure
-    high_ask=sorted([d for d in results if 0<d['ratio']<0.67], key=lambda x:x['ratio'])
     ws3=wb.create_sheet('High Ask Pressure')
     ws3.merge_cells('A1:I1'); t3=ws3['A1']
     t3.value=f'High Selling Pressure (Bid/Ask < 0.67)  |  {now_str}  |  Total: {len(high_ask)}'
@@ -183,7 +193,6 @@ def save_excel(results, run_label):
         dc(ws3,ri,8,d['best_bid']); dc(ws3,ri,9,d['best_ask'])
     ws3.freeze_panes='A3'
 
-    # Sheet 4: Summary
     ws4=wb.create_sheet('Summary')
     ws4.column_dimensions['A'].width=35; ws4.column_dimensions['B'].width=22
     ws4.merge_cells('A1:B1'); s=ws4['A1']
@@ -230,7 +239,8 @@ def run_job(run_label='MANUAL'):
     print(f'  🚀 BSE Bid/Ask Collection Started')
     print(f'  Run: {run_label}')
     print(f'  Time: {now_ist.strftime("%d-%b-%Y %H:%M:%S IST")}')
-    print(f'  Save folder: {SAVE_FOLDER}')
+    print(f'  Working dir: {os.getcwd()}')
+    print(f'  Files in dir: {os.listdir(".")}')
     print('='*55)
     if now_ist.weekday() >= 5:
         print('  ⏸️  Weekend — market closed. Skipping.')

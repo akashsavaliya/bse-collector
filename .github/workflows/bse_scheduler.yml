@@ -32,7 +32,7 @@ jobs:
           fi
 
       - name: Run BSE collector
-        run: python bse_bidask.py ${{ steps.label.outputs.label }} FORCE
+        run: python bse_bidask.py ${{ steps.label.outputs.label }}
 
       - name: Upload Excel as artifact
         uses: actions/upload-artifact@v4

@@ -2,19 +2,24 @@ name: BSE Bid/Ask Collector
 
 on:
   schedule:
-    - cron: '30 4 * * 1-5'
-    - cron: '0 9 * * 1-5'
+    - cron: '30 4 * * 1-5'   # 10:00 AM IST Mon-Fri
+    - cron: '0 9 * * 1-5'    # 2:30 PM IST Mon-Fri
   workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   collect:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.2.2
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v5.6.0
         with:
           python-version: '3.11'
 
@@ -31,12 +36,23 @@ jobs:
             echo "label=230PM" >> $GITHUB_OUTPUT
           fi
 
+      - name: Show config
+        run: |
+          echo "Run label : ${{ steps.label.outputs.label }}"
+          echo "UTC time  : $(date -u)"
+          echo "Stocks CSV: $(wc -l < bse_stocks.csv) lines"
+
       - name: Run BSE collector
         run: python bse_bidask.py ${{ steps.label.outputs.label }}
 
       - name: Upload Excel as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: BSE_BidAsk_${{ steps.label.outputs.label }}_${{ github.run_id }}
           path: /home/runner/BSE_Data/*.xlsx
           retention-days: 30
+
+      - name: Show summary
+        run: |
+          echo "Files created:"
+          ls -lh /home/runner/BSE_Data/

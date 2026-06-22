@@ -5,9 +5,6 @@ Optimized for speed: ~8-10 minutes for all 4301 BSE stocks
 """
 
 import requests
-import openpyxl
-from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-from openpyxl.utils import get_column_letter
 import pytz
 import os
 import csv
@@ -43,6 +40,44 @@ SESSION.headers.update({
 })
 
 # ─────────────────────────────────────────────
+# EXTRA CODES — scrips that don't trade every day
+# and therefore never appear in the bhavcopy-based
+# bse_stocks.csv. These 281 codes are merged in on
+# every run so they always get a bid/ask attempt.
+# ─────────────────────────────────────────────
+EXTRA_CODES = [
+    '500013','500059','500178','500234','500236','500358','500390','500399','500418','500467',
+    '500890','501311','501351','502589','502893','503659','504346','504697','505703','505854',
+    '506530','506543','506935','507265','507785','507817','508860','509026','509084','509423',
+    '509953','511144','511194','511413','511507','511632','511634','511644','511660','511696',
+    '511730','511734','511756','512024','512099','512169','512279','512297','512405','512481',
+    '513119','513343','513401','513403','513509','514128','514140','514221','514460','515018',
+    '515127','516096','517077','517230','517330','517423','517564','519031','519242','519279',
+    '519353','519439','520121','521163','521167','521188','521242','522237','522245','523011',
+    '523054','523113','523204','523222','523260','523277','523712','523896','524336','524396',
+    '524654','524723','524727','526095','526439','526477','526504','526725','526795','526799',
+    '526869','526901','530055','530065','530133','530291','530341','530361','530547','530565',
+    '530581','530609','530611','530723','530771','530797','530853','530889','530899','530929',
+    '530985','531168','531240','531259','531260','531262','531265','531283','531288','531300',
+    '531323','531352','531387','531406','531409','531413','531433','531444','531496','531505',
+    '531506','531515','531574','531609','531794','531847','531870','531902','531928','531929',
+    '531960','532072','532078','532139','532216','532262','532304','532336','532456','532696',
+    '532745','532776','532866','532887','533170','533260','533302','533336','533400','533499',
+    '533605','534535','534920','535667','536965','537254','537582','538520','538537','538786',
+    '538812','538881','538897','538902','539096','539098','539175','539206','539224','539291',
+    '539384','539480','539486','539487','539561','539584','539621','539742','539854','539861',
+    '539947','539982','539984','539985','540062','540146','540310','540782','540955','541161',
+    '541302','541503','542025','542145','542376','542851','542866','542923','543194','543229',
+    '543231','543239','543282','543289','543310','543438','543443','543451','543538','543543',
+    '543579','543656','543668','543712','543743','543799','543848','543934','544059','544083',
+    '544102','544156','544165','544169','544196','544219','544245','544251','544257','544269',
+    '544313','544329','544337','544349','544368','544378','544388','544400','544412','544422',
+    '544474','544505','544509','544529','544538','544549','544566','544575','544607','544618',
+    '544627','544636','544686','544694','544698','544719','544761','544762','544763','590018',
+    '890231',
+]
+
+# ─────────────────────────────────────────────
 # LOAD STOCK LIST
 # ─────────────────────────────────────────────
 def get_all_bse_codes():
@@ -51,29 +86,48 @@ def get_all_bse_codes():
         os.path.join(os.getcwd(), 'bse_stocks.csv'),
         os.path.join(os.path.dirname(__file__), 'bse_stocks.csv'),
     ]
+    codes = []
+    seen  = set()
+    loaded_from_csv = False
+
     for p in search_paths:
         if os.path.exists(p):
-            codes = []
             with open(p, newline='', encoding='utf-8-sig') as f:
                 for row in csv.DictReader(f):
                     code = row.get('SC_CODE', '').strip()
-                    if code and code.isdigit():
+                    if code and code.isdigit() and code not in seen:
                         codes.append({
                             'code' : code,
                             'name' : row.get('SC_NAME',  '').strip(),
                             'group': row.get('SC_GROUP', '').strip(),
                         })
+                        seen.add(code)
             print(f'  Loaded {len(codes)} stocks from {p}')
-            return codes
+            loaded_from_csv = True
+            break
 
-    print('  bse_stocks.csv not found — using fallback')
-    return [
-        {'code':'500325','name':'RELIANCE', 'group':'A'},
-        {'code':'532540','name':'TCS',      'group':'A'},
-        {'code':'500180','name':'HDFCBANK', 'group':'A'},
-        {'code':'500209','name':'INFOSYS',  'group':'A'},
-        {'code':'500112','name':'SBIN',     'group':'A'},
-    ]
+    if not loaded_from_csv:
+        print('  bse_stocks.csv not found — using fallback')
+        codes = [
+            {'code':'500325','name':'RELIANCE', 'group':'A'},
+            {'code':'532540','name':'TCS',      'group':'A'},
+            {'code':'500180','name':'HDFCBANK', 'group':'A'},
+            {'code':'500209','name':'INFOSYS',  'group':'A'},
+            {'code':'500112','name':'SBIN',     'group':'A'},
+        ]
+        seen = {c['code'] for c in codes}
+
+    # Merge in the extra, often-untraded codes (only if not already present)
+    added = 0
+    for code in EXTRA_CODES:
+        if code not in seen:
+            codes.append({'code': code, 'name': '', 'group': 'EXTRA'})
+            seen.add(code)
+            added += 1
+    if added:
+        print(f'  + Added {added} extra codes not present in bhavcopy CSV (total now {len(codes)})')
+
+    return codes
 
 # ─────────────────────────────────────────────
 # FETCH ONE STOCK
@@ -106,8 +160,19 @@ def fetch_one(stock, attempt=1):
         tb = clean(d.get('TotalBQty',  d.get('TotalBuyQty',  0)))
         ta = clean(d.get('TotalSQty',  d.get('TotalSellQty', 0)))
 
+        # For EXTRA codes (no name from CSV), try to pick up the company
+        # name from whatever the API returns, so the Excel isn't blank.
+        out_name = stock['name']
+        if not out_name:
+            for key in ('CompanyName', 'Comp_Name', 'ScripName', 'SLongName', 'LongName', 'Scrip_Name'):
+                v = d.get(key)
+                if v:
+                    out_name = str(v).strip()
+                    break
+
         return {
             **stock,
+            'name'     : out_name,
             'total_bid': tb,
             'total_ask': ta,
             'ratio'    : round(tb / ta, 2) if ta > 0 else 0,
@@ -176,131 +241,39 @@ def collect_all_data():
     return all_results
 
 # ─────────────────────────────────────────────
-# SAVE EXCEL
+# SAVE CSV  (3 files: all stocks, high bid, high ask)
 # ─────────────────────────────────────────────
-def save_excel(results, run_label):
+FIELDS = ['Date','BSE_Code','Stock_Name','Group','Total_Bid_Qty','Total_Ask_Qty',
+          'Bid_Ask_Ratio','Best_Bid','Best_Ask','Timestamp','Status']
+
+def _row(d, date_str):
+    return [
+        date_str,
+        d.get('scrip_code', d.get('code','')),
+        d.get('name',''),
+        d.get('group',''),
+        d['total_bid'],
+        d['total_ask'],
+        d['ratio'],
+        d['best_bid'],
+        d['best_ask'],
+        d['timestamp'],
+        d.get('status',''),
+    ]
+
+def save_csv(results, run_label):
     now_ist  = datetime.now(IST)
-    now_str  = now_ist.strftime('%d-%b-%Y  %H:%M:%S IST')
-    filename = f'BSE_BidAsk_{now_ist.strftime("%Y%m%d")}_{run_label}.xlsx'
+    date_str = now_ist.strftime('%d-%m-%Y')
+    filename = f'BSE_BidAsk_{now_ist.strftime("%Y%m%d")}_{run_label}.csv'
     filepath = os.path.join(SAVE_FOLDER, filename)
 
-    wb = openpyxl.Workbook()
-    BID='E2EFDA'; ASK='FCE4D6'; HDR='1F4E79'; TTL='D6E4F0'; UP='C6EFCE'
-    th=Side(style='thin'); bdr=Border(left=th,right=th,top=th,bottom=th)
-    ctr=Alignment(horizontal='center',vertical='center')
+    with open(filepath, 'w', newline='', encoding='utf-8-sig') as f:
+        w = csv.writer(f)
+        w.writerow(FIELDS)
+        for d in results:
+            w.writerow(_row(d, date_str))
 
-    def mkhdr(ws,r,c,t):
-        x=ws.cell(row=r,column=c,value=t)
-        x.font=Font(bold=True,color='FFFFFF',size=10,name='Arial')
-        x.fill=PatternFill('solid',start_color=HDR)
-        x.alignment=Alignment(horizontal='center',vertical='center',wrap_text=True)
-        x.border=bdr; ws.row_dimensions[r].height=34
-
-    def mkdc(ws,r,c,v,bg=None,bold=False,fmt=None):
-        x=ws.cell(row=r,column=c,value=v)
-        x.font=Font(name='Arial',size=9,bold=bold)
-        x.alignment=ctr; x.border=bdr
-        if bg:  x.fill=PatternFill('solid',start_color=bg)
-        if fmt: x.number_format=fmt
-
-    def mktitle(ws,text,cols):
-        ws.merge_cells(f'A1:{get_column_letter(cols)}1')
-        t=ws['A1']; t.value=text
-        t.font=Font(bold=True,size=12,color=HDR,name='Arial')
-        t.alignment=Alignment(horizontal='center',vertical='center')
-        t.fill=PatternFill('solid',start_color=TTL)
-        ws.row_dimensions[1].height=28
-
-    # Sheet 1 — All Stocks
-    ws1=wb.active; ws1.title='All BSE Stocks'
-    mktitle(ws1,f'BSE All Stocks — Bid & Ask  |  {now_str}  |  Run: {run_label}  |  Total: {len(results):,}',9)
-    for c,h in enumerate(['BSE Code','Stock Name','Group','Total Bid Qty',
-                           'Total Ask Qty','Bid/Ask Ratio','Best Bid (₹)','Best Ask (₹)','Time'],1):
-        mkhdr(ws1,2,c,h)
-    for ri,d in enumerate(results,3):
-        code_val=d.get('scrip_code',d.get('code',''))
-        rb=UP if d['ratio']>=1.5 else (BID if d['ratio']>=1 else ASK)
-        mkdc(ws1,ri,1,code_val); mkdc(ws1,ri,2,d['name']); mkdc(ws1,ri,3,d['group'])
-        mkdc(ws1,ri,4,d['total_bid'],bg=BID,bold=True,fmt='#,##0')
-        mkdc(ws1,ri,5,d['total_ask'],bg=ASK,bold=True,fmt='#,##0')
-        mkdc(ws1,ri,6,d['ratio'],bg=rb,bold=True,fmt='0.00')
-        mkdc(ws1,ri,7,d['best_bid']); mkdc(ws1,ri,8,d['best_ask']); mkdc(ws1,ri,9,d['timestamp'])
-    for i,w in enumerate([10,22,8,15,15,12,13,13,10],1):
-        ws1.column_dimensions[get_column_letter(i)].width=w
-    ws1.freeze_panes='A3'
-    ws1.auto_filter.ref=f'A2:{get_column_letter(9)}2'
-
-    # Sheet 2 & 3 — Pressure
-    high_bid=sorted([d for d in results if d['ratio']>=1.5],key=lambda x:x['ratio'],reverse=True)
-    high_ask=sorted([d for d in results if 0<d['ratio']<0.67],key=lambda x:x['ratio'])
-    h2=['Rank','BSE Code','Stock Name','Group','Total Bid Qty','Total Ask Qty','Bid/Ask Ratio','Best Bid (₹)','Best Ask (₹)']
-
-    for sname,data,ratio_bg in [('High Bid Pressure',high_bid,UP),('High Ask Pressure',high_ask,ASK)]:
-        ws=wb.create_sheet(sname)
-        mktitle(ws,f'{sname}  |  {now_str}  |  Count: {len(data):,}',9)
-        for c,h in enumerate(h2,1): mkhdr(ws,2,c,h)
-        for ri,d in enumerate(data,3):
-            code_val=d.get('scrip_code',d.get('code',''))
-            mkdc(ws,ri,1,ri-2); mkdc(ws,ri,2,code_val); mkdc(ws,ri,3,d['name']); mkdc(ws,ri,4,d['group'])
-            mkdc(ws,ri,5,d['total_bid'],bg=BID,bold=True,fmt='#,##0')
-            mkdc(ws,ri,6,d['total_ask'],bg=ASK,bold=True,fmt='#,##0')
-            mkdc(ws,ri,7,d['ratio'],bg=ratio_bg,bold=True,fmt='0.00')
-            mkdc(ws,ri,8,d['best_bid']); mkdc(ws,ri,9,d['best_ask'])
-        ws.freeze_panes='A3'
-
-    # Sheet 4 — Summary
-    ws4=wb.create_sheet('Summary')
-    ws4.column_dimensions['A'].width=38; ws4.column_dimensions['B'].width=24
-    ws4.merge_cells('A1:B1'); s=ws4['A1']
-    s.value=f'Market Summary  |  {now_str}'
-    s.font=Font(bold=True,size=12,color=HDR,name='Arial')
-    s.alignment=Alignment(horizontal='center',vertical='center')
-    s.fill=PatternFill('solid',start_color=TTL)
-    ws4.row_dimensions[1].height=28
-
-    tba=sum(d['total_bid'] for d in results)
-    tsa=sum(d['total_ask'] for d in results)
-    mr=round(tba/tsa,2) if tsa>0 else 0
-    live_count=len([d for d in results if d['total_bid']>0 or d['total_ask']>0])
-    th2=Side(style='thin'); bdr2=Border(left=th2,right=th2,top=th2,bottom=th2)
-
-    rows=[
-        ('COLLECTION INFO',''),
-        ('Run Label',run_label),
-        ('Snapshot Time',now_str),
-        ('Total BSE Stocks',f'{len(results):,}'),
-        ('Stocks With Live Data',f'{live_count:,}'),
-        ('',''),
-        ('MARKET DEPTH TOTALS',''),
-        ('Total Bid Qty',f'{tba:,}'),
-        ('Total Ask Qty',f'{tsa:,}'),
-        ('Overall Bid/Ask Ratio',f'{mr}'),
-        ('Market Sentiment','Bullish' if mr>1 else 'Bearish'),
-        ('',''),
-        ('PRESSURE ANALYSIS',''),
-        ('High Bid Pressure (≥1.5x)',f'{len(high_bid):,} stocks'),
-        ('High Ask Pressure (<0.67x)',f'{len(high_ask):,} stocks'),
-        ('Balanced Stocks',f'{len(results)-len(high_bid)-len(high_ask):,} stocks'),
-    ]
-    for ri,(label,val) in enumerate(rows,2):
-        cl=ws4.cell(row=ri,column=1,value=label)
-        cv=ws4.cell(row=ri,column=2,value=val)
-        cl.font=Font(name='Arial',size=10); cv.font=Font(name='Arial',size=10,bold=True)
-        cl.border=bdr2; cv.border=bdr2; cv.alignment=ctr
-        ws4.row_dimensions[ri].height=22
-        if label in('COLLECTION INFO','MARKET DEPTH TOTALS','PRESSURE ANALYSIS'):
-            for c in[cl,cv]:
-                c.font=Font(bold=True,color='FFFFFF',name='Arial',size=10)
-                c.fill=PatternFill('solid',start_color=HDR)
-                c.alignment=Alignment(horizontal='center',vertical='center')
-        elif 'Bid Qty' in label:  cv.fill=PatternFill('solid',start_color=BID)
-        elif 'Ask Qty' in label:  cv.fill=PatternFill('solid',start_color=ASK)
-        elif 'Ratio' in label or 'Sentiment' in label: cv.fill=PatternFill('solid',start_color='FFF2CC')
-        elif 'High Bid' in label: cv.fill=PatternFill('solid',start_color=UP)
-        elif 'High Ask' in label: cv.fill=PatternFill('solid',start_color=ASK)
-
-    wb.save(filepath)
-    print(f'\n  Excel saved: {filepath}')
+    print(f'\n  CSV saved: {filepath}  ({len(results):,} rows)')
     return filepath
 
 # ─────────────────────────────────────────────
@@ -317,7 +290,7 @@ def run_job(run_label='MANUAL'):
         print('  Weekend — skipping.')
         return
     results=collect_all_data()
-    save_excel(results,run_label)
+    save_csv(results,run_label)
     print(f'\n  Job complete: {run_label}')
 
 if __name__=='__main__':

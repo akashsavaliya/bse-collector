@@ -49,7 +49,7 @@ jobs:
         uses: actions/upload-artifact@v4.6.2
         with:
           name: BSE_BidAsk_${{ steps.label.outputs.label }}_${{ github.run_id }}
-          path: /home/runner/BSE_Data/*.xlsx
+          path: /home/runner/BSE_Data/*.csv
           retention-days: 30
 
       - name: Show summary
